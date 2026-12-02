@@ -18,7 +18,7 @@ if "GEMINI_API_KEY" not in st.secrets:
     st.stop()
 
 client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-MODEL_ID = "gemini-2.5-flash"
+MODEL_ID = "gemini-4-neon"
 
 
 def analyze_image_json(image: Image.Image, prompt: str) -> dict:

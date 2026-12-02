@@ -224,4 +224,9 @@ with tab2:
 
                     st.markdown(
                         f"**Ölçülen Boyutlar:** Taban Genişliği: `{D:.1f} m` | Yükseklik: `{H:.1f} m`"
-                        + (f" | Uzunluk: `{L:.1f} m`" if "
+                        + (f" | Uzunluk: `{L:.1f} m`" if "Prizma" in geometry else "")
+                    )
+                    st.info(f"**Saha Değerlendirmesi:** {pdata['degerlendirme']}")
+
+                except Exception as e:
+                    st.error(f"Hesaplama sırasında hata oluştu: {e}")

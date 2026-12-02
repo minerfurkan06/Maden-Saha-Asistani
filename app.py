@@ -1,7 +1,7 @@
 import json
 import math
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageOps
 import plotly.graph_objects as go
 from google import genai
 from google.genai import types
@@ -19,6 +19,15 @@ if "GEMINI_API_KEY" not in st.secrets:
 
 client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
 MODELS = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
+
+
+def load_and_rotate_image(uploaded_file, angle: int) -> Image.Image:
+    """Fotoğrafı EXIF yönüne göre düzeltir ve seçilen açı kadar saat yönünde döndürür."""
+    img = Image.open(uploaded_file)
+    img = ImageOps.exif_transpose(img)
+    if angle != 0:
+        img = img.rotate(-angle, expand=True)
+    return img
 
 
 def analyze_image_json(image: Image.Image, prompt: str) -> tuple[dict, str]:
@@ -52,6 +61,7 @@ def build_interactive_overlay(
     show_mask: bool,
     show_boulders: bool,
     show_ref: bool,
+    dragmode: str,
 ) -> go.Figure:
     """Fotoğraf üzerine düzenlenebilir kırmızı maske, iri blok ve referans kutuları çizer."""
     w, h = img.size
@@ -128,8 +138,8 @@ def build_interactive_overlay(
     fig.update_yaxes(range=[h, 0], visible=False, scaleanchor="x", scaleratio=1)
     fig.update_layout(
         margin=dict(l=0, r=0, t=0, b=0),
-        height=420,
-        dragmode="pan",
+        height=440,
+        dragmode=dragmode,
         newshape=dict(
             fillcolor=f"rgba(255, 30, 30, {opacity})",
             line=dict(color="red", width=2),
@@ -146,6 +156,12 @@ PLOTLY_CONFIG = {
         "drawrect",
         "eraseshape",
     ],
+}
+
+MODE_MAP = {
+    "Sürükle / Düzenle": "pan",
+    "Yeni Kırmızı Sınır Çiz": "drawclosedpath",
+    "Kutu Çiz": "drawrect",
 }
 
 tab1, tab2 = st.tabs(["🪨 Fragmentation (P80)", "⛰️ Stockpile Tonaj"])
@@ -179,11 +195,19 @@ with tab1:
     )
 
     if frag_file is not None:
-        img = Image.open(frag_file)
+        angle_frag = st.radio(
+            "Fotoğrafı Döndür (Saat Yönü)",
+            [0, 90, 180, 270],
+            horizontal=True,
+            format_func=lambda x: f"{x}°",
+            key="angle_frag",
+        )
+        img = load_and_rotate_image(frag_file, angle_frag)
 
-        # Yeni fotoğraf yüklendiyse eski sonucu temizle
-        if st.session_state.get("frag_file_id") != frag_file.file_id:
-            st.session_state["frag_file_id"] = frag_file.file_id
+        # Yeni fotoğraf yüklendiyse veya açı değiştiyse eski sonucu temizle
+        state_key_f = f"{frag_file.file_id}_{angle_frag}"
+        if st.session_state.get("frag_state_key") != state_key_f:
+            st.session_state["frag_state_key"] = state_key_f
             st.session_state.pop("frag_data", None)
 
         if "frag_data" not in st.session_state:
@@ -226,13 +250,18 @@ with tab1:
             if not data.get("referans_bulundu", True):
                 st.warning("Referans obje fotoğrafta net seçilemedi. Sonuçlar düşük doğrulukta olabilir.")
 
-            # İnteraktif Görselleştirme Kontrolleri
-            st.markdown("**Görselleştirme Kontrolleri** *(Fotoğraf üzerindeki araç çubuğundan şekil çizebilir, taşıyabilir veya silebilirsin)*")
+            # İnteraktif Görselleştirme ve Çizim Kontrolleri
+            draw_mode_f = st.radio(
+                "Etkileşim Modu",
+                list(MODE_MAP.keys()),
+                horizontal=True,
+                key="mode_frag",
+            )
             c_op, c_m, c_b, c_r = st.columns([2, 1, 1, 1])
             with c_op:
                 opacity_f = st.slider("Kırmızı Saydamlık", 0.0, 0.8, 0.35, 0.05, key="op_frag")
             with c_m:
-                show_m_f = st.checkbox("Yığın", value=True, key="sm_frag")
+                show_m_f = st.checkbox("AI Yığın", value=True, key="sm_frag")
             with c_b:
                 show_b_f = st.checkbox("İri Blok", value=True, key="sb_frag")
             with c_r:
@@ -247,6 +276,7 @@ with tab1:
                 show_mask=show_m_f,
                 show_boulders=show_b_f,
                 show_ref=show_r_f,
+                dragmode=MODE_MAP[draw_mode_f],
             )
             st.plotly_chart(overlay_fig, use_container_width=True, config=PLOTLY_CONFIG)
 
@@ -311,10 +341,18 @@ with tab2:
         )
 
     if pile_file is not None:
-        img_pile = Image.open(pile_file)
+        angle_pile = st.radio(
+            "Fotoğrafı Döndür (Saat Yönü)",
+            [0, 90, 180, 270],
+            horizontal=True,
+            format_func=lambda x: f"{x}°",
+            key="angle_pile",
+        )
+        img_pile = load_and_rotate_image(pile_file, angle_pile)
 
-        if st.session_state.get("pile_file_id") != pile_file.file_id:
-            st.session_state["pile_file_id"] = pile_file.file_id
+        state_key_p = f"{pile_file.file_id}_{angle_pile}"
+        if st.session_state.get("pile_state_key") != state_key_p:
+            st.session_state["pile_state_key"] = state_key_p
             st.session_state.pop("pile_data", None)
 
         if "pile_data" not in st.session_state:
@@ -355,12 +393,18 @@ with tab2:
             if not pdata.get("referans_bulundu", True):
                 st.warning("Referans obje net tespit edilemedi. Boyut tahmininde sapma olabilir.")
 
-            # İnteraktif Görselleştirme Kontrolleri
+            # İnteraktif Görselleştirme ve Çizim Kontrolleri
+            draw_mode_p = st.radio(
+                "Etkileşim Modu",
+                list(MODE_MAP.keys()),
+                horizontal=True,
+                key="mode_pile",
+            )
             c_op2, c_m2, c_r2 = st.columns([2, 1, 1])
             with c_op2:
                 opacity_p = st.slider("Kırmızı Saydamlık", 0.0, 0.8, 0.35, 0.05, key="op_pile")
             with c_m2:
-                show_m_p = st.checkbox("Yığın", value=True, key="sm_pile")
+                show_m_p = st.checkbox("AI Yığın", value=True, key="sm_pile")
             with c_r2:
                 show_r_p = st.checkbox("Referans", value=True, key="sr_pile")
 
@@ -373,6 +417,7 @@ with tab2:
                 show_mask=show_m_p,
                 show_boulders=False,
                 show_ref=show_r_p,
+                dragmode=MODE_MAP[draw_mode_p],
             )
             st.plotly_chart(overlay_pile, use_container_width=True, config=PLOTLY_CONFIG)
 

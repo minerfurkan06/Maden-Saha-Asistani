@@ -18,20 +18,30 @@ if "GEMINI_API_KEY" not in st.secrets:
     st.stop()
 
 client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-MODEL_ID = "gemini-4-hydrogen"
+MODELS = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
 
 
 def analyze_image_json(image: Image.Image, prompt: str) -> dict:
-    """Gemini Vision ile görüntüyü analiz eder ve JSON döndürür."""
-    response = client.models.generate_content(
-        model=MODEL_ID,
-        contents=[image, prompt],
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=0.2,
-        ),
-    )
-    return json.loads(response.text)
+    """Önce Hydrogen ile dener; yoğunluk (503) olursa otomatik Flash-Lite'a geçer."""
+    last_error = None
+    for model_id in MODELS:
+        try:
+            response = client.models.generate_content(
+                model=model_id,
+                contents=[image, prompt],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.2,
+                ),
+            )
+            st.caption(f"Kullanılan model: `{model_id}`")
+            return json.loads(response.text)
+        except Exception as e:
+            last_error = e
+            if "503" in str(e) or "UNAVAILABLE" in str(e):
+                continue
+            raise e
+    raise last_error
 
 
 tab1, tab2 = st.tabs(["🪨 Fragmentation (P80)", "⛰️ Stockpile Tonaj"])
@@ -214,9 +224,4 @@ with tab2:
 
                     st.markdown(
                         f"**Ölçülen Boyutlar:** Taban Genişliği: `{D:.1f} m` | Yükseklik: `{H:.1f} m`"
-                        + (f" | Uzunluk: `{L:.1f} m`" if "Prizma" in geometry else "")
-                    )
-                    st.info(f"**Saha Değerlendirmesi:** {pdata['degerlendirme']}")
-
-                except Exception as e:
-                    st.error(f"Hesaplama sırasında hata oluştu: {e}")
+                        + (f" | Uzunluk: `{L:.1f} m`" if "
